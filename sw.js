@@ -1,26 +1,29 @@
-/* yogaZgeo - service worker sederhana: simpan halaman utama agar bisa dibuka tanpa internet setelah pertama kali dibuka */
-const CACHE = 'yogazgeo-v2';
-const FILES = ['./index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+/* yogaZgeo: ambil versi terbaru dulu, pakai salinan hanya bila tanpa internet */
+const CACHE = 'yogazgeo-jaringan-dulu';
 
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES).catch(()=>{})));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.allSettled(
+    ['./', './index.html', './manifest.webmanifest'].map(u => c.add(new Request(u, { cache: 'reload' })))
+  )));
 });
 
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
-  );
-  self.clients.claim();
-});
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(
-    caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
-      const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy)).catch(()=>{});
+  const req = e.request;
+  if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      const res = await fetch(req, { cache: 'no-cache' });
+      if (res.ok) cache.put(req, res.clone()).catch(() => {});
       return res;
-    }).catch(() => hit))
-  );
+    } catch (err) {
+      const saved = await cache.match(req, { ignoreSearch: true })
+        || (req.mode === 'navigate' && await cache.match('./index.html'));
+      if (saved) return saved;
+      throw err;
+    }
+  })());
 });
