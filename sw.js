@@ -1,6 +1,6 @@
 /* yogaZgeo - service worker sederhana: simpan halaman utama agar bisa dibuka tanpa internet setelah pertama kali dibuka */
-const CACHE = 'yogazgeo-v1';
-const FILES = ['./yogaZgeo-V1.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE = 'yogazgeo-v2';
+const FILES = ['./index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
