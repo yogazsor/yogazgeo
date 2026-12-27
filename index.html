@@ -101,7 +101,7 @@ input[type=checkbox],input[type=range]{accent-color:var(--acc)}
   <button id="undo" title="Urungkan (Ctrl+Z)">↶</button>
   <button id="redo" title="Ulangi (Ctrl+Y)">↷</button>
   <button id="copy">Salin gambar</button>
-  <label class="c" style="color:#fff" title="Sertakan kisi dan sumbu pada gambar yang disalin dan PNG"><input type="checkbox" id="copygrid">Dengan kisi/sumbu</label>
+  <label class="c" style="color:#fff" title="Sertakan kisi dan sumbu pada gambar yang disalin dan PNG"><input type="checkbox" id="withgrid" autocomplete="off">Dengan kisi/sumbu</label>
   <button id="png" class="primary" hidden>PNG</button>
   <button id="svgx" hidden>SVG</button>
   <button id="save" hidden>Simpan proyek</button>
@@ -194,7 +194,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 const $=id=>document.getElementById(id);
 
 /* ---------- keadaan ---------- */
-const fresh=()=>({v:{xmin:-8,xmax:8,ymin:-6,ymax:6},opt:{grid:true,axes:true,nums:true,equal:true,snap:true,pi:false,auto:true,iso:false,wall:false,copygrid:false},fns:[],objs:[],next:1,ax:{}});
+const fresh=()=>({v:{xmin:-8,xmax:8,ymin:-6,ymax:6},opt:{grid:true,axes:true,nums:true,equal:true,snap:true,pi:false,auto:true,iso:false,wall:false},fns:[],objs:[],next:1,ax:{}});
 let S=fresh(),tool='select',pending=[],hover=null,picked=[],multi=false,W=600,H=400,past=[],future=[],last='';
 
 function valid(d){
@@ -1699,7 +1699,7 @@ async function withDpi(blob,dpi=288){
 /* PNG transparan: objek, ditambah sumbu bila Sumbu dicentang (tanpa latar; kisi ikut bila Dengan kisi dicentang), dipotong pas */
 function objectsSvg(){
   scene();const V=view();tags=[];beginPlace(V);
-  const full=S.opt.copygrid&&S.opt.grid,axesOnly=S.opt.copygrid&&S.opt.axes;
+  const full=$('withgrid').checked&&S.opt.grid,axesOnly=$('withgrid').checked&&S.opt.axes;
   const body=(full?drawGrid(V):axesOnly?drawGrid(V,true):'')+plots(V)+S.objs.map(o=>drawObj(o,V)).join('').replace(/ paint-order="stroke" stroke="#fff" stroke-width="3" stroke-linejoin="round"/g,'');
   return`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${body}</svg>`;
 }
@@ -1740,7 +1740,7 @@ async function showCopy(){
 }
 $('copy').onclick=async()=>{
   if(matchMedia('(pointer:coarse)').matches)return showCopy();
-  try{await navigator.clipboard.write([new ClipboardItem({'image/png':pngBlob()})]);say((S.opt.copygrid&&(S.opt.grid||S.opt.axes)?'Gambar dengan kisi/sumbu':'Objek')+' tersalin dengan latar transparan. Tekan Ctrl+V di WPS.')}
+  try{await navigator.clipboard.write([new ClipboardItem({'image/png':pngBlob()})]);say(($('withgrid').checked&&(S.opt.grid||S.opt.axes)?'Gambar dengan kisi/sumbu':'Objek')+' tersalin dengan latar transparan. Tekan Ctrl+V di WPS.')}
   catch(e){say('Salin otomatis diblokir. Salin dari gambar yang ditampilkan.');showCopy()}
 };
 /* tutup aplikasi: tanya simpan dulu */
