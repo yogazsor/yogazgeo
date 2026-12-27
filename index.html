@@ -851,7 +851,7 @@ function drawObj(o,V){
   else if(o.type==='segment'||o.type==='vector'||o.type==='line'){
     let[a,b]=P;const d=dist(a,b)||1,u=[(b[0]-a[0])/d,(b[1]-a[1])/d];
     const L=(W+H)*4;
-    r=o.type==='line'?line(a[0]-u[0]*L,a[1]-u[1]*L,a[0]+u[0]*L,a[1]+u[1]*L,c,w,dash):line(a[0],a[1],b[0],b[1],c,w,dash);
+    r=o.type==='line'?line(a[0]-u[0]*L,a[1]-u[1]*L,a[0]+u[0]*L,a[1]+u[1]*L,c,w,dash):line(a[0],a[1],b[0],b[1],c,w,dash.includes('linecap')?dash:dash+' stroke-linecap="round"');
     if(o.type==='vector')r+=`<path d="M${b}L${b[0]-u[0]*13-u[1]*6} ${b[1]-u[1]*13+u[0]*6}L${b[0]-u[0]*13+u[1]*6} ${b[1]-u[1]*13-u[0]*6}Z" fill="${c}"/>`;
     const m=mid(a,b);at=[m[0]+u[1]*13,m[1]-u[0]*13];
     if(o.measure){
@@ -1173,12 +1173,31 @@ function addObj(type,pts,shape){
   S.objs.push(o);picked=[o.id];pending=[];commit();showProps();
 }
 function local(e){const r=$('svg').getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]}
+/* menempel tepat pada sisi garis atau bangun yang sudah ada */
+function sideSnap(px,V,max=14){
+  let best=null;
+  for(const o of S.objs){
+    if(!['segment','vector','line','polygon','rect'].includes(o.type)||o.pts.length<2)continue;
+    let P=o.pts;if(o.type==='rect'){const[a,c]=P;P=[a,[c[0],a[1]],c,[a[0],c[1]]]}
+    const closed=o.type==='polygon'||o.type==='rect';
+    for(let j=0;j<(closed?P.length:P.length-1);j++){
+      const a=P[j],b=P[(j+1)%P.length],A=[V.sx(a[0]),V.sy(a[1])],B=[V.sx(b[0]),V.sy(b[1])],dx=B[0]-A[0],dy=B[1]-A[1];
+      let t=((px[0]-A[0])*dx+(px[1]-A[1])*dy)/(dx*dx+dy*dy||1);if(o.type!=='line')t=Math.max(0,Math.min(1,t));
+      const d=dist(px,[A[0]+t*dx,A[1]+t*dy]);
+      if(d<max){max=d;best=[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]}
+    }
+  }
+  return best;
+}
 function snapped(px){
   const V=view();
-  for(const o of S.objs)if(o.type!=='curve'&&o.type!=='region')for(const p of o.pts)if(dist([V.sx(p[0]),V.sy(p[1])],px)<10)return[...p];
+  for(const o of S.objs)if(o.type!=='curve'&&o.type!=='region')for(const p of o.pts)if(dist([V.sx(p[0]),V.sy(p[1])],px)<16)return[...p];
   let x=V.ux(px[0]),y=V.uy(px[1]);
-  if(S.opt.snap)[x,y]=gridSnap(x,y,V);
-  return[x,y];
+  const side=sideSnap(px,V);
+  if(S.opt.snap){const g=gridSnap(x,y,V);
+    /* titik kisi dipakai bila tidak ada sisi di dekatnya, atau tepat di sisi itu */
+    if(!side||sideSnap([V.sx(g[0]),V.sy(g[1])],V,.5))return g}
+  return side||[x,y];
 }
 function segDist(p,a,b,infinite){const dx=b[0]-a[0],dy=b[1]-a[1];let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1);if(!infinite)t=Math.max(0,Math.min(1,t));return dist(p,[a[0]+t*dx,a[1]+t*dy])}
 /* geser titik sudut; persegi panjang tetap persegi panjang */
@@ -1190,6 +1209,45 @@ function setVertex(o,i,q){
   else o.pts=[[q[0],a[1]],[c[0],q[1]]];
 }
 /* titik objek lain yang berimpit ikut bergeser */
+/* atur sudut garis terhadap sisi acuan; ujungnya berhenti tepat di sisi yang ditemui */
+function angleRows(o){
+  const same=(p,q)=>dist(p,q)<1e-6,sides=[];
+  for(const x of S.objs){
+    if(x===o||!['segment','vector','line','polygon','rect'].includes(x.type))continue;
+    let P=x.pts,N=x.names;if(x.type==='rect'){const[a,c]=P;P=[a,[c[0],a[1]],c,[a[0],c[1]]]}
+    const closed=x.type==='polygon'||x.type==='rect';
+    for(let j=0;j<(closed?P.length:P.length-1);j++){const k=(j+1)%P.length;sides.push({a:P[j],b:P[k],na:N?.[j]||'',nb:N?.[k]||''})}
+  }
+  /* titik awal = ujung garis yang berada di sudut bangun */
+  const atCorner=p=>sides.some(e=>same(p,e.a)||same(p,e.b)),s=!atCorner(o.pts[0])&&atCorner(o.pts[1])?1:0,A=o.pts[s],B=o.pts[1-s];
+  const refs=[];
+  for(const e of sides){
+    if(same(e.a,A))refs.push({to:e.b,t:'sisi '+(e.na+e.nb||refs.length+1)});
+    else if(same(e.b,A))refs.push({to:e.a,t:'sisi '+(e.nb+e.na||refs.length+1)});
+  }
+  refs.push({to:[A[0]+1,A[1]],t:'garis mendatar'});
+  const dir=p=>Math.atan2(p[1]-A[1],p[0]-A[0]),norm=r=>Math.atan2(Math.sin(r),Math.cos(r));
+  /* acuan awal: sisi yang paling mendatar */
+  let first=0;refs.slice(0,-1).forEach((r,i)=>{if(Math.abs(Math.sin(dir(r.to)))<Math.abs(Math.sin(dir(refs[first].to))))first=i});
+  const sel=el('select',{ariaLabel:'Sisi acuan'});sel.append(...refs.map((r,i)=>el('option',{value:i,textContent:r.t})));sel.value=first;
+  const deg=el('input',{type:'number',step:'any',min:0,max:180,ariaLabel:'Besar sudut'});
+  const now=()=>{deg.value=+(Math.abs(norm(dir(B)-dir(refs[sel.value].to)))*180/Math.PI).toFixed(2)};
+  sel.onchange=now;now();
+  deg.onchange=()=>{
+    const v=+deg.value;if(deg.value===''||v<0||v>180)return;
+    const base=dir(refs[sel.value].to),th=base+(norm(dir(B)-base)<0?-1:1)*v*Math.PI/180,dx=Math.cos(th),dy=Math.sin(th);
+    let best=Infinity;
+    for(const e of sides){
+      const ex=e.b[0]-e.a[0],ey=e.b[1]-e.a[1],den=dx*ey-dy*ex;if(Math.abs(den)<1e-12)continue;
+      const wx=e.a[0]-A[0],wy=e.a[1]-A[1],t=(wx*ey-wy*ex)/den,u=(wx*dy-wy*dx)/den;
+      if(t>1e-6&&u>-1e-9&&u<1+1e-9&&t<best)best=t;
+    }
+    const L=best<Infinity?best:dist(A,B),q=[A[0]+dx*L,A[1]+dy*L];
+    for(const l of linked(o,B))if(l.o.type==='angle')for(const i of l.at)setVertex(l.o,i,q);
+    o.pts[1-s]=q;commit();showProps();render();
+  };
+  return[el('div',{className:'row'},'Sudut (°)',deg),el('div',{className:'row'},'dari',sel)];
+}
 function linked(main,v){
   const out=[];
   for(const o of S.objs){if(o===main||o.lock||!['point','segment','line','vector','polygon','rect','angle'].includes(o.type))continue;
@@ -1379,7 +1437,7 @@ function showProps(){
       len.onchange=()=>{const[a,b]=o.pts,d=dist(a,b),L=+len.value;if(!(L>0)||!d)return;
         const q=[a[0]+(b[0]-a[0])*L/d,a[1]+(b[1]-a[1])*L/d];
         for(const l of linked(o,b))for(const i of l.at)setVertex(l.o,i,q);o.pts[1]=q;commit();showProps();render()};
-      rows.push(el('div',{className:'row'},'Panjang',len,unit));
+      rows.push(el('div',{className:'row'},'Panjang',len,unit),...angleRows(o));
     }else rows.push(el('div',{className:'row'},check('Panjang sisi',o,'sides'),unit));
   }
   if(['segment','vector','polygon','rect'].includes(o.type)){
