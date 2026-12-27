@@ -101,7 +101,7 @@ input[type=checkbox],input[type=range]{accent-color:var(--acc)}
   <button id="undo" title="Urungkan (Ctrl+Z)">↶</button>
   <button id="redo" title="Ulangi (Ctrl+Y)">↷</button>
   <button id="copy">Salin gambar</button>
-  <label class="c" style="color:#fff" title="Sertakan kisi pada gambar yang disalin dan PNG"><input type="checkbox" id="copygrid">Dengan kisi</label>
+  <label class="c" style="color:#fff" title="Sertakan kisi dan sumbu pada gambar yang disalin dan PNG"><input type="checkbox" id="copygrid">Dengan kisi/sumbu</label>
   <button id="png" class="primary" hidden>PNG</button>
   <button id="svgx" hidden>SVG</button>
   <button id="save" hidden>Simpan proyek</button>
@@ -812,17 +812,27 @@ function openNamePop(id,i,cx,cy){
   document.body.append(namePop);
   namePop.style.left=Math.max(8,Math.min(cx+12,innerWidth-namePop.offsetWidth-8))+'px';
   namePop.style.top=Math.max(8,Math.min(cy+12,innerHeight-namePop.offsetHeight-8))+'px';
-  name.focus();name.select();
+  if(matchMedia('(pointer:fine)').matches){name.focus();name.select()}else namePop.style.top='8px';
 }
 addEventListener('pointerdown',e=>{if(namePop&&!namePop.contains(e.target))closeNamePop()},true);
-/* ketuk/klik ganda dideteksi sendiri karena gambar digambar ulang saat ditekan */
-let nameTap={t:0,k:''};
-$('svg').addEventListener('pointerdown',e=>{
-  if(tool!=='select'||e.button>0||!e.isPrimary)return;
-  const t=tagAt(local(e)),k=t?.vert?t.o.id+':'+t.i:'',now=Date.now();
-  if(k&&k===nameTap.k&&now-nameTap.t<450){const id=t.o.id,i=t.i,x=e.clientX,y=e.clientY;setTimeout(()=>openNamePop(id,i,x,y),60);nameTap={t:0,k:''}}
-  else nameTap={t:now,k};
-});
+/* sekali ketuk pada nama titik membuka editor, dengan alat apa pun; diseret = digeser */
+function vertNear(e){
+  const m=$('svg').getScreenCTM();let best=null,d=e.pointerType==='mouse'?14:28;
+  for(const t of tags)if(t.vert){const q=new DOMPoint(t.x,t.y-5).matrixTransform(m),n=Math.hypot(q.x-e.clientX,q.y-e.clientY);if(n<d){d=n;best=t}}
+  return best;
+}
+let nameDown=null;
+addEventListener('pointerdown',e=>{
+  nameDown=null;
+  if(!e.isPrimary||e.button>0||!$('svg').contains(e.target))return;
+  const t=vertNear(e);if(!t)return;
+  nameDown={id:t.o.id,i:t.i,x:e.clientX,y:e.clientY};
+  if(tool!=='select'){e.stopPropagation();e.preventDefault()}
+},true);
+addEventListener('pointerup',e=>{
+  const n=nameDown;nameDown=null;
+  if(n&&Math.hypot(e.clientX-n.x,e.clientY-n.y)<8)setTimeout(()=>openNamePop(n.id,n.i,e.clientX,e.clientY),60);
+},true);
 function drawObj(o,V){
   V0=V;
   if(o.only&&o.type==='segment')return lengthText(o,o.pts[0],o.pts[1],o.color,'');
@@ -1631,8 +1641,8 @@ async function withDpi(blob,dpi=288){
 /* PNG transparan: objek, ditambah sumbu bila Sumbu dicentang (tanpa latar; kisi ikut bila Dengan kisi dicentang), dipotong pas */
 function objectsSvg(){
   scene();const V=view();tags=[];beginPlace(V);
-  const full=S.opt.copygrid&&S.opt.grid;
-  const body=(full?drawGrid(V):S.opt.axes?drawGrid(V,true):'')+plots(V)+S.objs.map(o=>drawObj(o,V)).join('').replace(/ paint-order="stroke" stroke="#fff" stroke-width="3" stroke-linejoin="round"/g,'');
+  const full=S.opt.copygrid&&S.opt.grid,axesOnly=S.opt.copygrid&&S.opt.axes;
+  const body=(full?drawGrid(V):axesOnly?drawGrid(V,true):'')+plots(V)+S.objs.map(o=>drawObj(o,V)).join('').replace(/ paint-order="stroke" stroke="#fff" stroke-width="3" stroke-linejoin="round"/g,'');
   return`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${body}</svg>`;
 }
 function trim(c){
@@ -1660,12 +1670,19 @@ async function showCopy(){
     const box=el('div'),img=el('img',{src:r.result,alt:'Gambar objek'}),close=el('button',{textContent:'Tutup'});
     box.style.cssText='position:fixed;inset:0;z-index:99;background:rgba(0,0,0,.7);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px';
     img.style.cssText='max-width:100%;max-height:70%;background:#fff;border-radius:6px';
-    const note=el('div',{textContent:'Klik kanan gambar (di HP: tekan lama), pilih “Salin gambar”, lalu tempel di WPS.'});note.style.color='#fff';
-    close.onclick=()=>box.remove();box.append(note,img,close);document.body.append(box);
+    const note=el('div',{textContent:'Pilih cara mengirim gambar ke WPS.'});note.style.color='#fff';
+    close.onclick=()=>box.remove();
+    const file=new File([blob],'gambar.png',{type:'image/png'}),acts=el('div');
+    const act=(t,f)=>{const b=el('button',{textContent:t});b.style.margin='4px';b.onclick=f;acts.append(b)};
+    if(navigator.canShare?.({files:[file]}))act('Bagikan ke WPS',()=>navigator.share({files:[file]}).catch(()=>{}));
+    act('Simpan PNG',()=>{const a=el('a',{href:r.result,download:'gambar.png'});document.body.append(a);a.click();a.remove()});
+    act('Salin',async()=>{try{await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);note.textContent='Tersalin. Coba tempel di WPS.'}catch(e){note.textContent='Salin diblokir. Pakai Bagikan atau Simpan PNG.'}});
+    acts.append(close);box.append(note,img,acts);document.body.append(box);
   };r.readAsDataURL(blob);
 }
 $('copy').onclick=async()=>{
-  try{await navigator.clipboard.write([new ClipboardItem({'image/png':pngBlob()})]);say((S.opt.copygrid&&S.opt.grid?'Gambar dan kisi':'Objek')+' tersalin dengan latar transparan. Tekan Ctrl+V di WPS.')}
+  if(matchMedia('(pointer:coarse)').matches)return showCopy();
+  try{await navigator.clipboard.write([new ClipboardItem({'image/png':pngBlob()})]);say((S.opt.copygrid&&(S.opt.grid||S.opt.axes)?'Gambar dengan kisi/sumbu':'Objek')+' tersalin dengan latar transparan. Tekan Ctrl+V di WPS.')}
   catch(e){say('Salin otomatis diblokir. Salin dari gambar yang ditampilkan.');showCopy()}
 };
 /* tutup aplikasi: tanya simpan dulu */
